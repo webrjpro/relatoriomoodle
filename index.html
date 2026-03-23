@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Ferramenta de análise e filtragem de visualizações de cursos a partir de ficheiros CSV." />
+  <title>Análise de Visualizações · Relatório</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* ─── Print ─────────────────────────────────────────────── */
+    @media print {
+      body { background: #fff !important; padding: 0 !important; font-size: 11pt; }
+      aside, #empty-state, #table-search-wrap, #pagination-bar,
+      #btn-export, #btn-print, header .flex > div:last-child,
+      .btn-primary, [data-tooltip]::after, #processing-badge { display: none !important; }
+      .max-w-6xl { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+      .grid.grid-cols-1 { display: block !important; }
+      main { display: block !important; }
+      .card, .stat-card { box-shadow: none !important; border: 1px solid #e2e8f0 !important; break-inside: avoid; }
+      #results-area { display: block !important; }
+      .section-hidden { display: none !important; }
+      #table-body tr { break-inside: avoid; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { padding: 6px 10px !important; border-bottom: 1px solid #e2e8f0; }
+      thead { background: #f8fafc !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .bar-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .grid.grid-cols-2 { display: grid !important; grid-template-columns: 1fr 1fr; gap: 12px; }
+      header { margin-bottom: 16px; }
+      h1 { font-size: 16pt; }
+    }
+    /* ─── Design Tokens ─────────────────────────────────────── */
+    :root {
+      --brand-primary: 37 99 235;   /* blue-600 */
+      --brand-success: 16 185 129;  /* emerald-500 */
+      --radius-card: 14px;
+      --shadow-card: 0 1px 3px 0 rgb(0 0 0/0.07), 0 1px 2px -1px rgb(0 0 0/0.05);
+      --shadow-card-hover: 0 4px 12px 0 rgb(0 0 0/0.1);
+      --transition-smooth: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* ─── Base ──────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ─── Scrollbar ─────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* ─── Transitions ───────────────────────────────────────── */
+    .fade-in  { animation: fadeIn  180ms ease both; }
+    .slide-up { animation: slideUp 250ms cubic-bezier(0.22,1,0.36,1) both; }
+
+    @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ─── Upload Drop Zone ──────────────────────────────────── */
+    #upload-box {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      transition: border-color var(--transition-smooth), background var(--transition-smooth);
+      position: relative;
+      cursor: pointer;
+    }
+    #upload-box:hover,
+    #upload-box.drag-over {
+      border-color: rgb(37 99 235 / 0.6);
+      background: rgb(37 99 235 / 0.03);
+    }
+    #upload-box input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ─── Form Controls ─────────────────────────────────────── */
+    .form-control {
+      display: block;
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.875rem;
+      line-height: 1.5;
+      color: #1e293b;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      transition: border-color var(--transition-smooth), box-shadow var(--transition-smooth);
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    .form-control:focus {
+      border-color: rgb(37 99 235 / 0.6);
+      box-shadow: 0 0 0 3px rgb(37 99 235 / 0.12);
+    }
+    .form-control::placeholder { color: #94a3b8; }
+
+    select.form-control {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.6rem center;
+      padding-right: 2.2rem;
+    }
+
+    /* ─── Progress Bar Chart ────────────────────────────────── */
+    .bar-fill {
+      height: 10px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, rgb(37 99 235) 0%, rgb(99 102 241) 100%);
+      transition: width 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* ─── Table Rows ────────────────────────────────────────── */
+    #table-body tr {
+      transition: background var(--transition-smooth);
+    }
+    #table-body tr:hover { background: #f8fafc; }
+
+    /* ─── Stat Cards ─────────────────────────────────────────── */
+    .stat-card {
+      background: #fff;
+      border-radius: var(--radius-card);
+      border: 1px solid #e2e8f0;
+      box-shadow: var(--shadow-card);
+      padding: 1.5rem;
+      transition: box-shadow var(--transition-smooth), transform var(--transition-smooth);
+    }
+    .stat-card:hover {
+      box-shadow: var(--shadow-card-hover);
+      transform: translateY(-1px);
+    }
+
+    /* ─── Card base ─────────────────────────────────────────── */
+    .card {
+      background: #fff;
+      border-radius: var(--radius-card);
+      border: 1px solid #e2e8f0;
+      box-shadow: var(--shadow-card);
+    }
+
+    /* ─── Button Primary ─────────────────────────────────────── */
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgb(37 99 235);
+      color: #fff;
+      font-size: 0.875rem;
+      font-weight: 600;
+      padding: 0.5rem 1.1rem;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: background var(--transition-smooth), transform var(--transition-smooth), box-shadow var(--transition-smooth);
+      box-shadow: 0 1px 3px rgb(37 99 235 / 0.3);
+    }
+    .btn-primary:hover  { background: rgb(29 78 216); box-shadow: 0 4px 12px rgb(37 99 235 / 0.35); transform: translateY(-1px); }
+    .btn-primary:active { background: rgb(30 64 175); transform: translateY(0); }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; box-shadow: none; transform: none; }
+
+    /* ─── Badge ─────────────────────────────────────────────── */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 0.2rem 0.65rem;
+      border-radius: 9999px;
+    }
+
+    /* ─── Tooltip ────────────────────────────────────────────── */
+    [data-tooltip] { position: relative; }
+    [data-tooltip]::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 0.72rem;
+      background: #1e293b;
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 6px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity var(--transition-smooth);
+      z-index: 50;
+    }
+    [data-tooltip]:hover::after { opacity: 1; }
+
+    /* ─── Loading Spinner ────────────────────────────────────── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner { animation: spin 0.8s linear infinite; display: inline-block; }
+
+    /* ─── Responsive section collapse ───────────────────────── */
+    .section-hidden { display: none !important; }
+
+    /* ─── Animated counter ────────────────────────────────────── */
+    .counter-value { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+
+<body class="min-h-screen bg-slate-50 text-slate-800 antialiased">
+
+  <!-- Skip to content (Accessibility) -->
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-blue-600 focus:text-white focus:rounded-lg">
+    Saltar para o conteúdo
+  </a>
+
+  <div class="max-w-6xl mx-auto px-4 py-8 md:px-8" id="main-content">
+
+    <!-- ── Header ─────────────────────────────────────────────── -->
+    <header class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3 mb-1.5">
+          <div class="p-2 bg-blue-600 rounded-xl shadow-lg shadow-blue-200">
+            <i data-lucide="bar-chart-2" class="h-5 w-5 text-white" aria-hidden="true"></i>
+          </div>
+          <h1 class="text-2xl font-bold text-slate-900 tracking-tight">
+            Análise de Visualizações
+          </h1>
+        </div>
+        <p class="text-slate-500 text-sm pl-14">
+          Importe um CSV, configure os mapeamentos e filtre os dados em tempo real.
+        </p>
+      </div>
+      <div id="processing-badge" class="hidden items-center gap-2 text-blue-700 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-full text-xs font-medium" aria-live="polite" aria-label="A processar…">
+        <span class="spinner h-3.5 w-3.5 border-2 border-blue-300 border-t-blue-600 rounded-full"></span>
+        A processar…
+      </div>
+    </header>
+
+    <!-- ── Error Banner ──────────────────────────────────────── -->
+    <div
+      id="error-banner"
+      role="alert"
+      aria-live="assertive"
+      class="section-hidden mb-6 flex items-start gap-3 bg-red-50 border border-red-200 border-l-4 border-l-red-500 p-4 rounded-xl fade-in"
+    >
+      <i data-lucide="alert-triangle" class="h-5 w-5 text-red-500 mt-0.5 shrink-0" aria-hidden="true"></i>
+      <div class="flex-1 min-w-0">
+        <p class="font-semibold text-red-800 text-sm">Erro ao processar o ficheiro</p>
+        <p id="error-text" class="text-red-700 text-xs mt-0.5"></p>
+      </div>
+      <button
+        id="btn-dismiss-error"
+        class="shrink-0 text-red-400 hover:text-red-600 transition-colors"
+        aria-label="Fechar mensagem de erro"
+      >
+        <i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <!-- ── Main Grid ─────────────────────────────────────────── -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+
+      <!-- ┌─ Left Column: Controls ──────────────────────────────┐ -->
+      <aside class="lg:col-span-1 space-y-5" aria-label="Painel de controlo">
+
+        <!-- Upload -->
+        <section class="card p-5" aria-labelledby="upload-heading">
+          <h2 id="upload-heading" class="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-4 flex items-center gap-2">
+            <i data-lucide="upload-cloud" class="h-4 w-4 text-blue-500" aria-hidden="true"></i>
+            1 · Fonte de Dados
+          </h2>
+
+          <div
+            id="upload-box"
+            class="p-6 text-center"
+            role="button"
+            tabindex="0"
+            aria-label="Área de envio de ficheiro CSV. Clique ou arraste um ficheiro."
+          >
+            <input
+              type="file"
+              id="file-upload"
+              accept=".csv"
+              aria-label="Selecionar ficheiro CSV"
+            />
+            <i data-lucide="file-spreadsheet" class="h-10 w-10 text-blue-400 mx-auto mb-2" aria-hidden="true"></i>
+            <p class="text-sm font-medium text-slate-700">Clique ou arraste o ficheiro CSV</p>
+            <p class="text-xs text-slate-400 mt-1">Suporta separadores vírgula e ponto e vírgula</p>
+          </div>
+
+          <div
+            id="file-loaded-box"
+            class="section-hidden mt-3 flex items-center justify-between bg-blue-50 border border-blue-100 p-3 rounded-lg"
+          >
+            <div class="flex items-center gap-2.5 overflow-hidden">
+              <i data-lucide="check-circle-2" class="h-4.5 w-4.5 text-blue-600 shrink-0" aria-hidden="true"></i>
+              <span id="file-name" class="text-xs font-semibold text-blue-800 truncate"></span>
+            </div>
+            <button
+              id="btn-reset"
+              class="shrink-0 text-xs text-blue-600 hover:text-blue-800 font-semibold ml-2 transition-colors"
+              aria-label="Carregar outro ficheiro"
+            >
+              Trocar
+            </button>
+          </div>
+        </section>
+
+        <!-- Configuration -->
+        <section id="config-area" class="card p-5 section-hidden slide-up" aria-labelledby="config-heading">
+          <h2 id="config-heading" class="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-4 flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="h-4 w-4 text-blue-500" aria-hidden="true"></i>
+            2 · Configuração
+          </h2>
+
+          <fieldset class="bg-slate-50 border border-slate-100 rounded-lg p-3.5 space-y-3 mb-4">
+            <legend class="text-xs font-semibold text-slate-500 uppercase tracking-wide px-0.5 mb-1">Mapeamento de Colunas</legend>
+            <div>
+              <label for="sel-student" class="block text-xs font-medium text-slate-600 mb-1">
+                Aluno <span class="text-red-500" aria-label="obrigatório">*</span>
+              </label>
+              <select id="sel-student" class="form-control config-input" required aria-required="true"></select>
+            </div>
+            <div>
+              <label for="sel-date" class="block text-xs font-medium text-slate-600 mb-1">
+                Data <span class="text-red-500" aria-label="obrigatório">*</span>
+              </label>
+              <select id="sel-date" class="form-control config-input" required aria-required="true"></select>
+            </div>
+            <div>
+              <label for="sel-course" class="block text-xs font-medium text-slate-600 mb-1">Curso <span class="text-slate-400">(opcional)</span></label>
+              <select id="sel-course" class="form-control config-input"></select>
+            </div>
+          </fieldset>
+
+          <div class="space-y-4">
+            <div>
+              <label for="input-date" class="block text-xs font-medium text-slate-600 mb-1">Filtrar por Data</label>
+              <input
+                type="text"
+                id="input-date"
+                class="form-control config-input"
+                placeholder="Ex: 23/03/2026 ou 2026-03"
+                aria-describedby="date-hint"
+              />
+              <p id="date-hint" class="text-xs text-slate-400 mt-1">Deixe vazio para todas as datas.</p>
+            </div>
+            <div>
+              <label for="input-exclude" class="block text-xs font-medium text-slate-600 mb-1">Excluir Alunos</label>
+              <textarea
+                id="input-exclude"
+                class="form-control config-input resize-none"
+                rows="3"
+                placeholder="Ex: Administrador, Teste, Demo"
+                aria-describedby="exclude-hint"
+              ></textarea>
+              <p id="exclude-hint" class="text-xs text-slate-400 mt-1">Separe por vírgula. Insensível a maiúsculas.</p>
+            </div>
+          </div>
+        </section>
+
+      </aside>
+      <!-- └─────────────────────────────────────────────────────┘ -->
+
+      <!-- ┌─ Right Column: Results ──────────────────────────────┐ -->
+      <main class="lg:col-span-2 space-y-5" aria-label="Área de resultados" aria-live="polite" aria-atomic="false">
+
+        <!-- Empty State -->
+        <div
+          id="empty-state"
+          class="card flex flex-col items-center justify-center text-center min-h-[420px] p-10"
+          role="status"
+          aria-label="Sem relatório gerado"
+        >
+          <div class="p-5 bg-slate-50 rounded-2xl mb-5 border border-slate-100">
+            <i data-lucide="file-search" class="h-12 w-12 text-slate-300" aria-hidden="true"></i>
+          </div>
+          <h3 class="text-base font-semibold text-slate-700 mb-1.5">Nenhum relatório gerado</h3>
+          <p class="text-slate-400 text-sm max-w-[320px] leading-relaxed">
+            Carregue um ficheiro CSV e certifique-se de selecionar as colunas obrigatórias de <strong>Aluno</strong> e <strong>Data</strong>.
+          </p>
+        </div>
+
+        <!-- Results Area -->
+        <div id="results-area" class="section-hidden space-y-5">
+
+          <!-- Action Bar -->
+          <div class="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Relatório de Visualizações</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Atualizado em tempo real · <span id="result-timestamp" class="font-medium"></span>
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                id="btn-print"
+                class="inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-4 py-2 rounded-lg border border-slate-200 transition-colors"
+                aria-label="Imprimir relatório"
+                data-tooltip="Imprimir relatório"
+              >
+                <i data-lucide="printer" class="h-4 w-4" aria-hidden="true"></i>
+                Imprimir
+              </button>
+              <button
+                id="btn-export"
+                class="btn-primary"
+                aria-label="Exportar dados filtrados em formato CSV"
+                data-tooltip="Exportar CSV filtrado"
+              >
+                <i data-lucide="download" class="h-4 w-4" aria-hidden="true"></i>
+                Exportar CSV
+              </button>
+            </div>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="grid grid-cols-2 gap-4" role="region" aria-label="Indicadores de resumo">
+            <div class="stat-card border-t-4 border-t-blue-500" data-tooltip="Presenças únicas: cada aluno conta 1x por dia">
+              <div class="flex items-center gap-2.5 mb-3">
+                <div class="p-2 bg-blue-50 rounded-lg">
+                  <i data-lucide="calendar-check" class="h-5 w-5 text-blue-600" aria-hidden="true"></i>
+                </div>
+                <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Presenças Únicas</p>
+              </div>
+              <p id="stat-total-views" class="counter-value text-3xl font-black text-slate-900 tabular-nums" aria-label="Total de presenças únicas">0</p>
+              <p class="text-xs text-slate-400 mt-1">aluno único por dia</p>
+            </div>
+
+            <div class="stat-card border-t-4 border-t-emerald-500" data-tooltip="Total de alunos distintos no período">
+              <div class="flex items-center gap-2.5 mb-3">
+                <div class="p-2 bg-emerald-50 rounded-lg">
+                  <i data-lucide="users" class="h-5 w-5 text-emerald-600" aria-hidden="true"></i>
+                </div>
+                <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Alunos Distintos</p>
+              </div>
+              <p id="stat-unique-students" class="counter-value text-3xl font-black text-slate-900 tabular-nums" aria-label="Total de alunos distintos">0</p>
+              <p class="text-xs text-slate-400 mt-1">no período selecionado</p>
+            </div>
+          </div>
+
+          <!-- Course Chart -->
+          <div id="chart-area" class="card p-5 section-hidden">
+            <h3 class="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <i data-lucide="bar-chart-4" class="h-4 w-4 text-blue-500" aria-hidden="true"></i>
+              Visualizações por Curso
+            </h3>
+            <div id="chart-container" class="space-y-4" role="list" aria-label="Gráfico de barras por curso"></div>
+          </div>
+
+          <!-- Data Table -->
+          <div class="card overflow-hidden flex flex-col" style="max-height: 560px;">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 flex justify-between items-center">
+              <h3 class="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                <i data-lucide="table-2" class="h-4 w-4 text-slate-400" aria-hidden="true"></i>
+                Presenças Consolidadas <span class="text-xs font-normal text-slate-400 ml-1">(1 por aluno/dia)</span>
+              </h3>
+              <span
+                id="table-count"
+                class="badge bg-blue-100 text-blue-700"
+                aria-live="polite"
+                aria-label="Número de registos"
+              >0 registos</span>
+            </div>
+
+            <!-- Search inside table -->
+            <div class="px-5 py-2.5 border-b border-slate-100" id="table-search-wrap">
+              <div class="relative">
+                <i data-lucide="search" class="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  id="table-search"
+                  placeholder="Pesquisar na tabela…"
+                  class="form-control pl-8 py-1.5 text-xs"
+                  aria-label="Pesquisar na tabela de resultados"
+                />
+              </div>
+            </div>
+
+            <div class="overflow-auto flex-1" role="region" aria-label="Tabela de dados">
+              <table class="w-full text-left text-sm" aria-label="Dados filtrados">
+                <thead class="bg-slate-50 sticky top-0 border-b border-slate-100 shadow-[0_1px_0_0_#e2e8f0]">
+                  <tr id="table-header">
+                    <th scope="col" class="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Data</th>
+                    <th scope="col" class="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Aluno</th>
+                  </tr>
+                </thead>
+                <tbody id="table-body" class="divide-y divide-slate-50">
+                  <!-- Rows injected by JS -->
+                </tbody>
+              </table>
+              <div id="table-empty" class="section-hidden py-10 text-center">
+                <i data-lucide="search-x" class="h-8 w-8 text-slate-200 mx-auto mb-3" aria-hidden="true"></i>
+                <p class="text-sm text-slate-400">Nenhum resultado com os filtros atuais.</p>
+              </div>
+            </div>
+
+            <!-- Pagination Footer -->
+            <div id="pagination-bar" class="border-t border-slate-100 px-5 py-2.5 flex items-center justify-between text-xs text-slate-400 bg-slate-50/50 section-hidden">
+              <span id="pagination-info"></span>
+              <div class="flex gap-1">
+                <button id="btn-prev" class="px-3 py-1.5 rounded-md border border-slate-200 hover:bg-white hover:text-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-medium" aria-label="Página anterior">← Anterior</button>
+                <button id="btn-next" class="px-3 py-1.5 rounded-md border border-slate-200 hover:bg-white hover:text-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-medium" aria-label="Próxima página">Seguinte →</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <!-- /results-area -->
+
+      </main>
+      <!-- └─────────────────────────────────────────────────────┘ -->
+
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ── Constants ────────────────────────────────────────────
+      const PAGE_SIZE = 50;
+      const DEBOUNCE_MS = 280;
+
+      // ── Utility: debounce ────────────────────────────────────
+      function debounce(fn, ms) {
+        let timer;
+        return (...args) => {
+          clearTimeout(timer);
+          timer = setTimeout(() => fn(...args), ms);
+        };
+      }
+
+      // ── Utility: animate counter ─────────────────────────────
+      function animateCounter(el, targetValue) {
+        const start = parseInt(el.textContent.replace(/\D/g, '')) || 0;
+        const diff = targetValue - start;
+        const duration = 500;
+        const startTime = performance.now();
+        (function tick(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(elapsed / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          el.textContent = Math.round(start + diff * eased).toLocaleString('pt-PT');
+          if (progress < 1) requestAnimationFrame(tick);
+        })(startTime);
+      }
+
+      // ── Utility: safe HTML escape ────────────────────────────
+      function escHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // ── Utility: format date ─────────────────────────────────
+      function formatTimestamp() {
+        return new Intl.DateTimeFormat('pt-PT', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit'
+        }).format(new Date());
+      }
+
+      // ── State ────────────────────────────────────────────────
+      const state = {
+        rawData: [],
+        headers: [],
+        report: null,
+        searchQuery: '',
+        currentPage: 1
+      };
+
+      // ── DOM References ───────────────────────────────────────
+      const $ = (id) => document.getElementById(id);
+
+      const DOM = {
+        fileInput:       $('file-upload'),
+        uploadBox:       $('upload-box'),
+        fileLoadedBox:   $('file-loaded-box'),
+        fileName:        $('file-name'),
+        btnReset:        $('btn-reset'),
+        configArea:      $('config-area'),
+        selStudent:      $('sel-student'),
+        selDate:         $('sel-date'),
+        selCourse:       $('sel-course'),
+        inputDate:       $('input-date'),
+        inputExclude:    $('input-exclude'),
+        emptyState:      $('empty-state'),
+        resultsArea:     $('results-area'),
+        errorBanner:     $('error-banner'),
+        errorText:       $('error-text'),
+        btnDismissError: $('btn-dismiss-error'),
+        btnExport:       $('btn-export'),
+        processingBadge: $('processing-badge'),
+        resultTimestamp: $('result-timestamp'),
+        statTotalViews:  $('stat-total-views'),
+        statUniqueStudents: $('stat-unique-students'),
+        tableCount:      $('table-count'),
+        tableHeader:     $('table-header'),
+        tableBody:       $('table-body'),
+        tableEmpty:      $('table-empty'),
+        tableSearch:     $('table-search'),
+        tableSearchWrap: $('table-search-wrap'),
+        chartArea:       $('chart-area'),
+        chartContainer:  $('chart-container'),
+        paginationBar:   $('pagination-bar'),
+        paginationInfo:  $('pagination-info'),
+        btnPrev:         $('btn-prev'),
+        btnNext:         $('btn-next'),
+      };
+
+      // ── Visibility Helpers ───────────────────────────────────
+      const show = (el) => el.classList.remove('section-hidden');
+      const hide = (el) => el.classList.add('section-hidden');
+
+      // ── Error Handling ───────────────────────────────────────
+      function showError(msg) {
+        DOM.errorText.textContent = msg;
+        show(DOM.errorBanner);
+        DOM.errorBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      function hideError() {
+        hide(DOM.errorBanner);
+        DOM.errorText.textContent = '';
+      }
+
+      DOM.btnDismissError.addEventListener('click', hideError);
+
+      // ── Processing Indicator ─────────────────────────────────
+      function setProcessing(active) {
+        active ? show(DOM.processingBadge) : hide(DOM.processingBadge);
+        DOM.processingBadge.style.display = active ? 'flex' : '';
+      }
+
+      // ── CSV Parser ───────────────────────────────────────────
+      function parseCSV(text) {
+        const lines = text.trim().split(/\r\n|\n|\r/);
+        if (lines.length < 2) {
+          throw new Error('O ficheiro CSV está vazio ou não possui linhas de dados.');
+        }
+
+        // Auto-detect delimiter
+        const sample = lines[0];
+        const delimiter = (sample.match(/;/g) || []).length >= (sample.match(/,/g) || []).length ? ';' : ',';
+
+        const splitLine = (line) => {
+          const cols = [];
+          let current = '';
+          let inQuotes = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') {
+              if (inQuotes && line[i + 1] === '"') { current += '"'; i++; }
+              else { inQuotes = !inQuotes; }
+            } else if (ch === delimiter && !inQuotes) {
+              cols.push(current.trim());
+              current = '';
+            } else {
+              current += ch;
+            }
+          }
+          cols.push(current.trim());
+          return cols;
+        };
+
+        const rawHeaders = splitLine(lines[0]);
+        const cleanHeaders = rawHeaders.map(h => h.replace(/^\uFEFF/, '').trim()); // remove BOM
+
+        if (cleanHeaders.length < 2) {
+          throw new Error(`Apenas ${cleanHeaders.length} coluna(s) detetada(s). Verifique o delimitador do ficheiro.`);
+        }
+
+        const parsedData = [];
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+          const values = splitLine(line);
+          const row = {};
+          cleanHeaders.forEach((header, idx) => {
+            row[header] = values[idx] ?? '';
+          });
+          parsedData.push(row);
+        }
+
+        if (parsedData.length === 0) {
+          throw new Error('O ficheiro não contém linhas de dados válidas.');
+        }
+
+        return { parsedHeaders: cleanHeaders, parsedData };
+      }
+
+      // ── Column Guesser ───────────────────────────────────────
+      function guessColumn(keywords) {
+        return state.headers.find(h =>
+          keywords.some(k => h.toLowerCase().includes(k.toLowerCase()))
+        ) ?? '';
+      }
+
+      // ── Select Population ────────────────────────────────────
+      function populateSelect(el, options, placeholder = 'Selecione a coluna…') {
+        el.innerHTML = `<option value="">${escHtml(placeholder)}</option>`;
+        options.forEach(opt => {
+          const o = document.createElement('option');
+          o.value = opt;
+          o.textContent = opt;
+          el.appendChild(o);
+        });
+      }
+
+      // ── File Upload Handler ──────────────────────────────────
+      DOM.fileInput.addEventListener('change', handleFileSelect);
+
+      DOM.uploadBox.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); DOM.fileInput.click(); }
+      });
+
+      // Drag & Drop
+      ['dragenter', 'dragover'].forEach(ev => {
+        DOM.uploadBox.addEventListener(ev, (e) => { e.preventDefault(); DOM.uploadBox.classList.add('drag-over'); });
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        DOM.uploadBox.addEventListener(ev, (e) => { e.preventDefault(); DOM.uploadBox.classList.remove('drag-over'); });
+      });
+      DOM.uploadBox.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) processFile(file);
+      });
+
+      function handleFileSelect(e) {
+        const file = e.target.files?.[0];
+        if (file) processFile(file);
+      }
+
+      function processFile(file) {
+        hideError();
+        if (!file.name.toLowerCase().endsWith('.csv')) {
+          showError('Ficheiro inválido. Por favor, selecione um ficheiro com extensão .csv');
+          return;
+        }
+
+        setProcessing(true);
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const { parsedHeaders, parsedData } = parseCSV(e.target.result);
+            state.headers = parsedHeaders;
+            state.rawData = parsedData;
+            state.currentPage = 1;
+
+            DOM.fileName.textContent = file.name;
+            hide(DOM.uploadBox);
+            show(DOM.fileLoadedBox);
+            show(DOM.configArea);
+            DOM.configArea.classList.add('slide-up');
+
+            populateSelect(DOM.selStudent, state.headers);
+            populateSelect(DOM.selDate, state.headers);
+            populateSelect(DOM.selCourse, state.headers, 'Nenhuma / Não aplicável');
+
+            DOM.selStudent.value = guessColumn(['nome completo', 'nome do usuário', 'nome do utilizador', 'aluno', 'nome', 'estudante', 'student', 'name', 'usuário', 'utilizador']);
+            DOM.selDate.value    = guessColumn(['hora', 'data', 'date', 'criado', 'timestamp', 'inicio', 'time']);
+            DOM.selCourse.value  = guessColumn(['nome do evento', 'evento', 'curso', 'course', 'aula', 'módulo', 'modulo', 'context']);
+
+            generateReport();
+          } catch (err) {
+            showError(err.message);
+          } finally {
+            setProcessing(false);
+          }
+        };
+        reader.onerror = () => { showError('Falha ao ler o ficheiro. Tente novamente.'); setProcessing(false); };
+        reader.readAsText(file, 'UTF-8');
+      }
+
+      // ── Reset ────────────────────────────────────────────────
+      DOM.btnReset.addEventListener('click', () => {
+        DOM.fileInput.value = '';
+        state.rawData = [];
+        state.headers = [];
+        state.report = null;
+        state.searchQuery = '';
+        state.currentPage = 1;
+
+        show(DOM.uploadBox);
+        hide(DOM.fileLoadedBox);
+        hide(DOM.configArea);
+        hide(DOM.resultsArea);
+        show(DOM.emptyState);
+        hide(DOM.chartArea);
+
+        ['selStudent', 'selDate', 'selCourse'].forEach(k => { DOM[k].innerHTML = ''; });
+        DOM.inputDate.value = '';
+        DOM.inputExclude.value = '';
+        DOM.tableSearch.value = '';
+        hideError();
+      });
+
+      // ── Normalise date string: extracts only the date portion ──────────────────
+      // Handles all Moodle formats:
+      //   "23/03/2026, 13:02:45"  → "23/03/2026"
+      //   "2026-03-23T13:02:00"   → "2026-03-23"
+      //   "23/03/2026 13:02"      → "23/03/2026"
+      //   "23/03/2026"            → "23/03/2026"
+      function normaliseDate(rawDate) {
+        if (!rawDate) return '';
+        const s = rawDate.trim();
+        // Try DD/MM/YYYY pattern (possibly followed by comma, space, time…)
+        const dmyMatch = s.match(/^(\d{1,2}\/\d{1,2}\/\d{4})/);
+        if (dmyMatch) return dmyMatch[1];
+        // Try YYYY-MM-DD pattern (ISO)
+        const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
+        if (isoMatch) return isoMatch[1];
+        // Fallback: take everything before first space, comma or T
+        return s.split(/[\s,T]/)[0];
+      }
+
+      // ── Report Generation ────────────────────────────────────
+      function generateReport() {
+        const { rawData } = state;
+        const colStudent  = DOM.selStudent.value;
+        const colDate     = DOM.selDate.value;
+        const colCourse   = DOM.selCourse.value;
+        const filterDate  = DOM.inputDate.value.trim().toLowerCase();
+        const excludeRaw  = DOM.inputExclude.value;
+
+        if (!rawData.length || !colStudent || !colDate) {
+          state.report = null;
+          hide(DOM.resultsArea);
+          show(DOM.emptyState);
+          return;
+        }
+
+        const excludedList = excludeRaw
+          .split(',')
+          .map(n => n.trim().toLowerCase())
+          .filter(Boolean);
+
+        // Step 1 – apply basic filters (date substring + name exclusions)
+        const preFiltered = rawData.filter(row => {
+          const rowDate = (row[colDate] ?? '').toLowerCase();
+          if (filterDate && !rowDate.includes(filterDate)) return false;
+
+          const studentName = (row[colStudent] ?? '').toLowerCase();
+          if (excludedList.some(ex => studentName.includes(ex))) return false;
+
+          return true;
+        });
+
+
+        // Step 2 – Group by (student + normalised date).
+        // Each group collects the SET of distinct courses/events seen that day.
+        const groups = new Map(); // key → { row (first), coursesSet }
+        preFiltered.forEach(row => {
+          const student = (row[colStudent] ?? '').trim();
+          const dateKey = normaliseDate(row[colDate] ?? '');
+          const key = `${student.toLowerCase()}|${dateKey.toLowerCase()}`;
+
+          if (!groups.has(key)) {
+            // Clone the row so we can add the synthesised courses field
+            groups.set(key, {
+              row: { ...row, _dateNorm: dateKey },
+              coursesSet: new Set()
+            });
+          }
+
+          if (colCourse) {
+            const c = (row[colCourse] ?? '').trim();
+            if (c) groups.get(key).coursesSet.add(c);
+          }
+        });
+
+        // Build deduplicated rows: 1 per student/day, courses joined with " · "
+        const dedupedRows = [];
+        groups.forEach(({ row, coursesSet }) => {
+          const synthesised = { ...row };
+          if (colCourse) {
+            synthesised[colCourse] = coursesSet.size > 0
+              ? [...coursesSet].join(' · ')
+              : '';
+          }
+          dedupedRows.push(synthesised);
+        });
+
+        // Step 3 – unique students across the whole result
+        const uniqueStudents = new Set(dedupedRows.map(r => r[colStudent]));
+
+        // Step 4 – courses count: count how many distinct student/day pairs accessed each course
+        // We iterate preFiltered (not deduped) to count correctly per course,
+        // but deduplicated per student+day+course to avoid double-counting.
+        const coursesCount = {};
+        if (colCourse) {
+          const courseSeenKey = new Set();
+          preFiltered.forEach(row => {
+            const student = (row[colStudent] ?? '').trim();
+            const dateKey = normaliseDate(row[colDate] ?? '');
+            const c = (row[colCourse] ?? '').trim() || 'Desconhecido';
+            const ck = `${student.toLowerCase()}|${dateKey.toLowerCase()}|${c.toLowerCase()}`;
+            if (!courseSeenKey.has(ck)) {
+              courseSeenKey.add(ck);
+              coursesCount[c] = (coursesCount[c] || 0) + 1;
+            }
+          });
+        }
+
+        const sortedCourses = Object.entries(coursesCount).sort((a, b) => b[1] - a[1]);
+
+        state.report = {
+          rows: dedupedRows,            // 1 row per student/day, courses concatenated
+          rawCount: preFiltered.length, // original log line count
+          totalViews: dedupedRows.length,
+          uniqueStudentsCount: uniqueStudents.size,
+          coursesCount: sortedCourses,
+          colStudent, colDate, colCourse
+        };
+
+        state.currentPage = 1;
+        renderResults();
+      }
+
+      // ── Render ───────────────────────────────────────────────
+      function renderResults() {
+        const { report, searchQuery, currentPage } = state;
+        if (!report) return;
+
+        hide(DOM.emptyState);
+        show(DOM.resultsArea);
+
+        // KPIs with animation
+        animateCounter(DOM.statTotalViews, report.totalViews);
+        animateCounter(DOM.statUniqueStudents, report.uniqueStudentsCount);
+        DOM.resultTimestamp.textContent = formatTimestamp();
+
+        // Chart
+        if (report.colCourse && report.coursesCount.length > 0) {
+          show(DOM.chartArea);
+          DOM.chartContainer.innerHTML = '';
+          const maxVal = report.coursesCount[0][1];
+
+          report.coursesCount.forEach(([course, count]) => {
+            const pct = (count / maxVal * 100).toFixed(1);
+            const item = document.createElement('div');
+            item.setAttribute('role', 'listitem');
+            item.innerHTML = `
+              <div class="flex justify-between items-end text-xs mb-1.5">
+                <span class="font-medium text-slate-700 truncate pr-3" title="${escHtml(course)}">${escHtml(course)}</span>
+                <span class="text-slate-500 font-bold shrink-0 bg-slate-100 px-2 py-0.5 rounded">${count.toLocaleString('pt-PT')}</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full" style="height:10px" role="progressbar" aria-valuenow="${count}" aria-valuemax="${maxVal}" aria-label="${escHtml(course)}: ${count} acessos">
+                <div class="bar-fill" style="width:0%" data-target="${pct}"></div>
+              </div>`;
+            DOM.chartContainer.appendChild(item);
+          });
+
+          // Trigger bar animations after paint
+          requestAnimationFrame(() => {
+            DOM.chartContainer.querySelectorAll('[data-target]').forEach(bar => {
+              bar.style.width = bar.dataset.target + '%';
+            });
+          });
+        } else {
+          hide(DOM.chartArea);
+        }
+
+        // Filter rows by inline search
+        const q = searchQuery.toLowerCase();
+        const visibleRows = q
+          ? report.rows.filter(row =>
+            Object.values(row).some(v => String(v).toLowerCase().includes(q))
+          )
+          : report.rows;
+
+        // Pagination
+        const totalPages = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
+        const safePage = Math.min(currentPage, totalPages);
+        state.currentPage = safePage;
+        const pageRows = visibleRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+        // Table head
+        DOM.tableHeader.innerHTML = `
+          <th scope="col" class="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Data</th>
+          <th scope="col" class="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Aluno</th>
+          ${report.colCourse ? `<th scope="col" class="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Curso</th>` : ''}
+        `;
+
+        DOM.tableCount.textContent = `${visibleRows.length.toLocaleString('pt-PT')} registos`;
+
+        // Table body
+        DOM.tableBody.innerHTML = '';
+        if (pageRows.length === 0) {
+          hide(DOM.tableBody.closest('table'));
+          show(DOM.tableEmpty);
+          hide(DOM.paginationBar);
+        } else {
+          show(DOM.tableBody.closest('table') ?? DOM.tableBody.parentElement);
+          hide(DOM.tableEmpty);
+
+          const fragment = document.createDocumentFragment();
+          pageRows.forEach((row, idx) => {
+            const tr = document.createElement('tr');
+            tr.className = idx % 2 === 1 ? 'bg-slate-50/50' : '';
+            tr.innerHTML = `
+              <td class="px-5 py-2.5 text-slate-500 text-xs tabular-nums whitespace-nowrap">${escHtml(row._dateNorm || row[report.colDate])}</td>
+              <td class="px-5 py-2.5 font-semibold text-slate-800 text-sm">${escHtml(row[report.colStudent])}</td>
+              ${report.colCourse ? `<td class="px-5 py-2.5 text-xs">${
+                (row[report.colCourse] || '')
+                  .split(' · ')
+                  .filter(Boolean)
+                  .map(c => `<span class="inline-block bg-blue-50 text-blue-700 border border-blue-100 rounded px-1.5 py-0.5 mr-1 mb-0.5 text-[11px] font-medium" title="${escHtml(c)}">${escHtml(c.length > 40 ? c.slice(0, 38) + '…' : c)}</span>`)
+                  .join('')
+              }</td>` : ''}
+            `;
+            fragment.appendChild(tr);
+          });
+          DOM.tableBody.appendChild(fragment);
+
+          if (totalPages > 1) {
+            show(DOM.paginationBar);
+            DOM.paginationInfo.textContent = `Página ${safePage} de ${totalPages}`;
+            DOM.btnPrev.disabled = safePage <= 1;
+            DOM.btnNext.disabled = safePage >= totalPages;
+          } else {
+            hide(DOM.paginationBar);
+          }
+        }
+
+        lucide.createIcons();
+      }
+
+      // ── Event Delegation: Config Inputs ─────────────────────
+      const debouncedGenerate = debounce(generateReport, DEBOUNCE_MS);
+
+      document.querySelectorAll('.config-input').forEach(el => {
+        el.addEventListener('input', debouncedGenerate);
+        el.addEventListener('change', debouncedGenerate);
+      });
+
+      // ── Table Search ─────────────────────────────────────────
+      DOM.tableSearch.addEventListener('input', debounce((e) => {
+        state.searchQuery = e.target.value.trim();
+        state.currentPage = 1;
+        renderResults();
+      }, 200));
+
+      // ── Pagination ───────────────────────────────────────────
+      DOM.btnPrev.addEventListener('click', () => {
+        if (state.currentPage > 1) { state.currentPage--; renderResults(); }
+      });
+      DOM.btnNext.addEventListener('click', () => {
+        if (state.report) {
+          const totalPages = Math.ceil(state.report.rows.length / PAGE_SIZE);
+          if (state.currentPage < totalPages) { state.currentPage++; renderResults(); }
+        }
+      });
+
+      // ── Export CSV (deduped rows) ────────────────────────────
+      DOM.btnExport.addEventListener('click', () => {
+        const { report } = state;
+        if (!report?.rows.length) return;
+
+        const exportHeaders = ['Data', 'Aluno'];
+        if (report.colCourse) exportHeaders.push('Cursos do Dia');
+
+        const lines = [exportHeaders.join(',')];
+        report.rows.forEach(row => {
+          const dateVal = row._dateNorm || normaliseDate(row[report.colDate] ?? '');
+          // Join courses with " | " so CSV stays valid (no commas inside the field)
+          const coursesVal = report.colCourse
+            ? (row[report.colCourse] || '').replace(/·/g, '|').replace(/\s*\|\s*/g, ' | ')
+            : null;
+          const cells = [
+            `"${String(dateVal).replace(/"/g, '""')}"`,
+            `"${String(row[report.colStudent] ?? '').replace(/"/g, '""')}"`
+          ];
+          if (report.colCourse) {
+            cells.push(`"${String(coursesVal ?? '').replace(/"/g, '""')}"`);
+          }
+          lines.push(cells.join(','));
+        });
+
+        const bom = '\uFEFF';
+        const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = Object.assign(document.createElement('a'), {
+          href: url,
+          download: `relatorio_presencas_${new Date().toISOString().slice(0, 10)}.csv`
+        });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      });
+
+      // ── Print ──────────────────────────────────────────────────
+      $('btn-print').addEventListener('click', () => window.print());
+
+      // ── Bootstrap Lucide Icons ───────────────────────────────
+      lucide.createIcons();
+
+    })();
+  </script>
+
+</body>
+</html>
